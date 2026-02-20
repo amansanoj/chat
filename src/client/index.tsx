@@ -66,6 +66,7 @@ function useTheme() {
 function App() {
 	const [name] = useState(names[Math.floor(Math.random() * names.length)]);
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
+	const [seenBy, setSeenBy] = useState<Record<string, string>>({});
 	const { room } = useParams();
 	const { theme, toggle } = useTheme();
 	const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -81,6 +82,12 @@ function App() {
 		room,
 		onMessage: (evt) => {
 			const message = JSON.parse(evt.data as string) as Message;
+			if (message.type === "seen") {
+				if (message.user !== name) {
+					setSeenBy((prev) => ({ ...prev, [message.user]: message.messageId }));
+				}
+				return;
+			}
 			if (message.type === "add") {
 				const foundIndex = messages.findIndex((m) => m.id === message.id);
 				const chatMsg: ChatMessage = {
@@ -102,6 +109,10 @@ function App() {
 							.concat(messages.slice(foundIndex + 1)),
 					);
 				}
+				// acknowledge we've seen the new message
+				if (message.user !== name) {
+					socket.send(JSON.stringify({ type: "seen", messageId: message.id, user: name } satisfies Message));
+				}
 			} else if (message.type === "update") {
 				setMessages((messages) =>
 					messages.map((m) =>
@@ -119,7 +130,12 @@ function App() {
 					),
 				);
 			} else {
+				// received full history on connect — acknowledge last message
 				setMessages(message.messages);
+				const last = message.messages.at(-1);
+				if (last) {
+					socket.send(JSON.stringify({ type: "seen", messageId: last.id, user: name } satisfies Message));
+				}
 			}
 		},
 	});
@@ -157,6 +173,17 @@ function App() {
 		e.target.value = "";
 	};
 
+	// ID of the latest *my* message that at least one other user has seen
+	const seenMessageId = (() => {
+		const othersSeen = new Set(Object.values(seenBy));
+		for (let i = messages.length - 1; i >= 0; i--) {
+			if (messages[i].user === name && othersSeen.has(messages[i].id)) {
+				return messages[i].id;
+			}
+		}
+		return null;
+	})();
+
 	return (
 		<div className="app-shell">
 			<aside className="sidebar">
@@ -189,6 +216,9 @@ function App() {
 								: message.content
 							}
 						</div>
+						{message.id === seenMessageId && (
+							<span className="seen-label">Seen</span>
+						)}
 					</div>
 				))}
 				<div ref={messagesEndRef} />

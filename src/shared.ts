@@ -32,6 +32,11 @@ export type Message =
 	| {
 			type: "all";
 			messages: ChatMessage[];
+	  }
+	| {
+			type: "seen";
+			messageId: string;
+			user: string;
 	  };
 
 export const names = [

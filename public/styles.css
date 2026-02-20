@@ -292,6 +292,14 @@ body {
 	text-decoration: underline;
 }
 
+/* ── Seen label ── */
+.seen-label {
+	font-size: 0.68rem;
+	color: rgb(var(--gray));
+	margin-top: 2px;
+	letter-spacing: 0.01em;
+}
+
 /* ── File error ── */
 .file-error {
 	margin: 0 0 0.4rem;

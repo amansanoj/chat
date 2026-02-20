@@ -88,11 +88,18 @@ export class Chat extends Server<Env> {
 	}
 
 	onMessage(connection: Connection, message: WSMessage) {
-		// let's broadcast the raw message to everyone else
+		const parsed = JSON.parse(message as string) as Message;
+
+		if (parsed.type === "seen") {
+			// broadcast to everyone except the sender — no persistence needed
+			this.broadcast(message, [connection.id]);
+			return;
+		}
+
+		// broadcast the raw message to everyone else
 		this.broadcast(message);
 
-		// let's update our local messages store
-		const parsed = JSON.parse(message as string) as Message;
+		// update our local messages store
 		if (parsed.type === "add" || parsed.type === "update") {
 			this.saveMessage(parsed);
 		}
