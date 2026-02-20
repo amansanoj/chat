@@ -22,13 +22,29 @@ export class Chat extends Server<Env> {
 
 		// create the messages table if it doesn't exist
 		this.ctx.storage.sql.exec(
-			`CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, user TEXT, role TEXT, content TEXT)`,
+			`CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, user TEXT, role TEXT, content TEXT, kind TEXT, file_name TEXT, file_type TEXT)`,
 		);
 
+		// migrate existing tables that may lack the new columns
+		try { this.ctx.storage.sql.exec(`ALTER TABLE messages ADD COLUMN kind TEXT`); } catch {}
+		try { this.ctx.storage.sql.exec(`ALTER TABLE messages ADD COLUMN file_name TEXT`); } catch {}
+		try { this.ctx.storage.sql.exec(`ALTER TABLE messages ADD COLUMN file_type TEXT`); } catch {}
+
 		// load the messages from the database
-		this.messages = this.ctx.storage.sql
+		this.messages = (this.ctx.storage.sql
 			.exec(`SELECT * FROM messages`)
-			.toArray() as ChatMessage[];
+			.toArray() as Array<{
+				id: string; user: string; role: string; content: string;
+				kind: string | null; file_name: string | null; file_type: string | null;
+			}>).map((r) => ({
+				id: r.id,
+				user: r.user,
+				role: r.role as ChatMessage["role"],
+				content: r.content,
+				...(r.kind ? { kind: r.kind as ChatMessage["kind"] } : {}),
+				...(r.file_name ? { fileName: r.file_name } : {}),
+				...(r.file_type ? { fileType: r.file_type } : {}),
+			}));
 	}
 
 	onConnect(connection: Connection) {
@@ -44,24 +60,30 @@ export class Chat extends Server<Env> {
 		// check if the message already exists
 		const existingMessage = this.messages.find((m) => m.id === message.id);
 		if (existingMessage) {
-			this.messages = this.messages.map((m) => {
-				if (m.id === message.id) {
-					return message;
-				}
-				return m;
-			});
+			this.messages = this.messages.map((m) =>
+				m.id === message.id ? message : m,
+			);
 		} else {
 			this.messages.push(message);
 		}
 
+		// Use parameterized ? bindings — never interpolate content into SQL.
+		// This avoids SQLITE_TOOBIG when content is a large base64 data URL.
 		this.ctx.storage.sql.exec(
-			`INSERT INTO messages (id, user, role, content) VALUES ('${
-				message.id
-			}', '${message.user}', '${message.role}', ${JSON.stringify(
-				message.content,
-			)}) ON CONFLICT (id) DO UPDATE SET content = ${JSON.stringify(
-				message.content,
-			)}`,
+			`INSERT INTO messages (id, user, role, content, kind, file_name, file_type)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)
+			 ON CONFLICT (id) DO UPDATE SET
+			   content   = excluded.content,
+			   kind      = excluded.kind,
+			   file_name = excluded.file_name,
+			   file_type = excluded.file_type`,
+			message.id,
+			message.user,
+			message.role,
+			message.content,
+			message.kind ?? null,
+			message.fileName ?? null,
+			message.fileType ?? null,
 		);
 	}
 

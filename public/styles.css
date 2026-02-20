@@ -180,7 +180,7 @@ body {
 
 .chat-input-form {
 	display: grid;
-	grid-template-columns: 1fr auto;
+	grid-template-columns: 1fr auto auto;
 	gap: 0.5rem;
 	align-items: center;
 }
@@ -226,6 +226,77 @@ body {
 
 .chat-send-btn:active {
 	transform: translateY(1px);
+}
+
+/* ── File attach button ── */
+.chat-file-btn {
+	display: grid;
+	place-items: center;
+	width: 34px;
+	height: 34px;
+	background: none;
+	border: 1px solid rgb(var(--border));
+	border-radius: 8px;
+	color: rgb(var(--gray));
+	cursor: pointer;
+	transition: border-color 0.15s, color 0.15s;
+	padding: 0;
+}
+
+.chat-file-btn:hover {
+	border-color: var(--accent);
+	color: var(--accent);
+}
+
+.chat-file-input {
+	display: none;
+}
+
+/* ── File messages ── */
+.file-img-link {
+	display: grid;
+	gap: 4px;
+	text-decoration: none;
+}
+
+.file-img {
+	max-width: 280px;
+	max-height: 280px;
+	width: 100%;
+	height: auto;
+	border-radius: 10px;
+	display: block;
+}
+
+.file-name {
+	font-size: 0.75rem;
+	color: rgba(255, 255, 255, 0.75);
+}
+
+.message.theirs .file-name {
+	color: rgb(var(--gray));
+}
+
+.file-download {
+	display: grid;
+	grid-template-columns: auto 1fr;
+	gap: 6px;
+	align-items: center;
+	text-decoration: none;
+	color: inherit;
+	font-size: 0.875rem;
+	font-weight: 500;
+}
+
+.file-download:hover {
+	text-decoration: underline;
+}
+
+/* ── File error ── */
+.file-error {
+	margin: 0 0 0.4rem;
+	font-size: 0.78rem;
+	color: #e03e3e;
 }
 
 /* ── Focus-visible ── */

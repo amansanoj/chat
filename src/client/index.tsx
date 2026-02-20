@@ -12,6 +12,40 @@ import { nanoid } from "nanoid";
 
 import { names, type ChatMessage, type Message } from "../shared";
 
+const FILE_SIZE_LIMIT = 5 * 1024 * 1024; // 5 MB
+
+function readFileAsDataURL(file: File): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(reader.result as string);
+		reader.onerror = reject;
+		reader.readAsDataURL(file);
+	});
+}
+
+function FileMessage({ message }: { message: ChatMessage }) {
+	const isImage = message.fileType?.startsWith("image/");
+	if (isImage) {
+		return (
+			<a href={message.content} download={message.fileName} className="file-img-link">
+				<img src={message.content} alt={message.fileName} className="file-img" />
+				<span className="file-name">{message.fileName}</span>
+			</a>
+		);
+	}
+	return (
+		<a href={message.content} download={message.fileName} className="file-download">
+			<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+				<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+				<polyline points="7 10 12 15 17 10" />
+				<line x1="12" y1="15" x2="12" y2="3" />
+			</svg>
+			{message.fileName}
+		</a>
+	);
+}
+
+
 function useTheme() {
 	const [theme, setTheme] = useState<"light" | "dark">(() => {
 		if (typeof window !== "undefined") {
@@ -35,6 +69,8 @@ function App() {
 	const { room } = useParams();
 	const { theme, toggle } = useTheme();
 	const messagesEndRef = useRef<HTMLDivElement>(null);
+	const fileInputRef = useRef<HTMLInputElement>(null);
+	const [fileError, setFileError] = useState<string | null>(null);
 
 	useEffect(() => {
 		messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -47,28 +83,24 @@ function App() {
 			const message = JSON.parse(evt.data as string) as Message;
 			if (message.type === "add") {
 				const foundIndex = messages.findIndex((m) => m.id === message.id);
+				const chatMsg: ChatMessage = {
+					id: message.id,
+					content: message.content,
+					user: message.user,
+					role: message.role,
+					kind: message.kind,
+					fileName: message.fileName,
+					fileType: message.fileType,
+				};
 				if (foundIndex === -1) {
-					setMessages((messages) => [
-						...messages,
-						{
-							id: message.id,
-							content: message.content,
-							user: message.user,
-							role: message.role,
-						},
-					]);
+					setMessages((messages) => [...messages, chatMsg]);
 				} else {
-					setMessages((messages) => {
-						return messages
+					setMessages((messages) =>
+						messages
 							.slice(0, foundIndex)
-							.concat({
-								id: message.id,
-								content: message.content,
-								user: message.user,
-								role: message.role,
-							})
-							.concat(messages.slice(foundIndex + 1));
-					});
+							.concat(chatMsg)
+							.concat(messages.slice(foundIndex + 1)),
+					);
 				}
 			} else if (message.type === "update") {
 				setMessages((messages) =>
@@ -79,6 +111,9 @@ function App() {
 									content: message.content,
 									user: message.user,
 									role: message.role,
+									kind: message.kind,
+									fileName: message.fileName,
+									fileType: message.fileType,
 								}
 							: m,
 					),
@@ -88,6 +123,39 @@ function App() {
 			}
 		},
 	});
+
+	const sendMessage = (chatMessage: ChatMessage) => {
+		setMessages((messages) => [...messages, chatMessage]);
+		socket.send(
+			JSON.stringify({
+				type: "add",
+				...chatMessage,
+			} satisfies Message),
+		);
+	};
+
+	const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+		const file = e.target.files?.[0];
+		if (!file) return;
+		if (file.size > FILE_SIZE_LIMIT) {
+			setFileError(`File too large (max 5 MB)`);
+			e.target.value = "";
+			return;
+		}
+		setFileError(null);
+		const dataUrl = await readFileAsDataURL(file);
+		const chatMessage: ChatMessage = {
+			id: nanoid(8),
+			content: dataUrl,
+			user: name,
+			role: "user",
+			kind: "file",
+			fileName: file.name,
+			fileType: file.type,
+		};
+		sendMessage(chatMessage);
+		e.target.value = "";
+	};
 
 	return (
 		<div className="app-shell">
@@ -115,13 +183,19 @@ function App() {
 						{message.user !== name && (
 							<span className="message-meta">{message.user}</span>
 						)}
-						<div className="message-bubble">{message.content}</div>
+						<div className="message-bubble">
+							{message.kind === "file"
+								? <FileMessage message={message} />
+								: message.content
+							}
+						</div>
 					</div>
 				))}
 				<div ref={messagesEndRef} />
 			</div>
 
 			<div className="chat-input-bar">
+				{fileError && <p className="file-error">{fileError}</p>}
 				<form
 					className="chat-input-form"
 					onSubmit={(e) => {
@@ -135,14 +209,9 @@ function App() {
 							content: content.value,
 							user: name,
 							role: "user",
+							kind: "text",
 						};
-						setMessages((messages) => [...messages, chatMessage]);
-						socket.send(
-							JSON.stringify({
-								type: "add",
-								...chatMessage,
-							} satisfies Message),
-						);
+						sendMessage(chatMessage);
 						content.value = "";
 					}}
 				>
@@ -152,6 +221,22 @@ function App() {
 						className="chat-input"
 						placeholder={`Message as ${name}…`}
 						autoComplete="off"
+					/>
+					<button
+						type="button"
+						className="chat-file-btn"
+						title="Attach file"
+						onClick={() => fileInputRef.current?.click()}
+					>
+						<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+							<path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+						</svg>
+					</button>
+					<input
+						ref={fileInputRef}
+						type="file"
+						className="chat-file-input"
+						onChange={handleFileChange}
 					/>
 					<button type="submit" className="chat-send-btn">Send</button>
 				</form>
