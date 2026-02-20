@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
 import { usePartySocket } from "partysocket/react";
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import {
 	BrowserRouter,
 	Routes,
@@ -12,10 +12,33 @@ import { nanoid } from "nanoid";
 
 import { names, type ChatMessage, type Message } from "../shared";
 
+function useTheme() {
+	const [theme, setTheme] = useState<"light" | "dark">(() => {
+		if (typeof window !== "undefined") {
+			return (localStorage.getItem("theme") as "light" | "dark") ??
+				(window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+		}
+		return "light";
+	});
+
+	useEffect(() => {
+		document.documentElement.setAttribute("data-theme", theme);
+		localStorage.setItem("theme", theme);
+	}, [theme]);
+
+	return { theme, toggle: () => setTheme(t => t === "light" ? "dark" : "light") };
+}
+
 function App() {
 	const [name] = useState(names[Math.floor(Math.random() * names.length)]);
 	const [messages, setMessages] = useState<ChatMessage[]>([]);
 	const { room } = useParams();
+	const { theme, toggle } = useTheme();
+	const messagesEndRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+	}, [messages]);
 
 	const socket = usePartySocket({
 		party: "chat",
@@ -25,7 +48,6 @@ function App() {
 			if (message.type === "add") {
 				const foundIndex = messages.findIndex((m) => m.id === message.id);
 				if (foundIndex === -1) {
-					// probably someone else who added a message
 					setMessages((messages) => [
 						...messages,
 						{
@@ -36,9 +58,6 @@ function App() {
 						},
 					]);
 				} else {
-					// this usually means we ourselves added a message
-					// and it was broadcasted back
-					// so let's replace the message with the new message
 					setMessages((messages) => {
 						return messages
 							.slice(0, foundIndex)
@@ -71,50 +90,72 @@ function App() {
 	});
 
 	return (
-		<div className="chat container">
-			{messages.map((message) => (
-				<div key={message.id} className="row message">
-					<div className="two columns user">{message.user}</div>
-					<div className="ten columns">{message.content}</div>
+		<div className="app-shell">
+			<aside className="sidebar">
+				<div>
+					<h4>Chat</h4>
+					<p>Powered by Durable Objects — one process, one machine, very close to you.</p>
 				</div>
-			))}
-			<form
-				className="row"
-				onSubmit={(e) => {
-					e.preventDefault();
-					const content = e.currentTarget.elements.namedItem(
-						"content",
-					) as HTMLInputElement;
-					const chatMessage: ChatMessage = {
-						id: nanoid(8),
-						content: content.value,
-						user: name,
-						role: "user",
-					};
-					setMessages((messages) => [...messages, chatMessage]);
-					// we could broadcast the message here
+				<p style={{ fontSize: "0.8rem", color: "rgb(var(--gray))" }}>
+					Chatting as <strong style={{ color: "rgb(var(--gray-dark))" }}>{name}</strong>
+				</p>
+				<div className="theme-toggle">
+					<button onClick={toggle} aria-label="Toggle theme">
+						{theme === "light" ? "Dark mode" : "Light mode"}
+					</button>
+				</div>
+			</aside>
 
-					socket.send(
-						JSON.stringify({
-							type: "add",
-							...chatMessage,
-						} satisfies Message),
-					);
+			<div className="chat-messages">
+				{messages.map((message) => (
+					<div
+						key={message.id}
+						className={`message ${message.user === name ? "mine" : "theirs"}`}
+					>
+						{message.user !== name && (
+							<span className="message-meta">{message.user}</span>
+						)}
+						<div className="message-bubble">{message.content}</div>
+					</div>
+				))}
+				<div ref={messagesEndRef} />
+			</div>
 
-					content.value = "";
-				}}
-			>
-				<input
-					type="text"
-					name="content"
-					className="ten columns my-input-text"
-					placeholder={`Hello ${name}! Type a message...`}
-					autoComplete="off"
-				/>
-				<button type="submit" className="send-message two columns">
-					Send
-				</button>
-			</form>
+			<div className="chat-input-bar">
+				<form
+					className="chat-input-form"
+					onSubmit={(e) => {
+						e.preventDefault();
+						const content = e.currentTarget.elements.namedItem(
+							"content",
+						) as HTMLInputElement;
+						if (!content.value.trim()) return;
+						const chatMessage: ChatMessage = {
+							id: nanoid(8),
+							content: content.value,
+							user: name,
+							role: "user",
+						};
+						setMessages((messages) => [...messages, chatMessage]);
+						socket.send(
+							JSON.stringify({
+								type: "add",
+								...chatMessage,
+							} satisfies Message),
+						);
+						content.value = "";
+					}}
+				>
+					<input
+						type="text"
+						name="content"
+						className="chat-input"
+						placeholder={`Message as ${name}…`}
+						autoComplete="off"
+					/>
+					<button type="submit" className="chat-send-btn">Send</button>
+				</form>
+			</div>
 		</div>
 	);
 }
